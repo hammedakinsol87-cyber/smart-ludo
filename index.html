@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Smart Ludo — Naija Double-Dice Cash Arena</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: radial-gradient(circle at top, #0a291e 0%, #04110c 100%); color: #f8fafc; min-height: 100vh; }
+    
+    /* Modern Glass & Gold Accents */
+    .glass { background: rgba(13, 43, 31, 0.72); backdrop-filter: blur(14px); border: 1px solid rgba(251, 191, 36, 0.16); }
+    .glass-dark { background: rgba(4, 17, 12, 0.85); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.08); }
+    .gold-grad { background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%); }
+    
+    /* 15x15 Ludo Board Styling */
+    .ludo-board {
+      display: grid;
+      grid-template-columns: repeat(15, minmax(0, 1fr));
+      grid-template-rows: repeat(15, minmax(0, 1fr));
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      max-width: 440px;
+      border: 3px solid #fbbf24;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 25px rgba(251, 191, 36, 0.18);
+      background: #f8fafc;
+    }
+    .cell {
+      border: 0.5px solid rgba(15, 23, 42, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .token {
+      width: 78%;
+      height: 78%;
+      border-radius: 9999px;
+      border: 2px solid #ffffff;
+      box-shadow: 0 3px 6px rgba(0,0,0,0.45), inset 0 2px 3px rgba(255,255,255,0.6);
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+      z-index: 10;
+    }
+    .token-playable {
+      animation: pulseToken 0.9s infinite alternate;
+      cursor: pointer;
+      box-shadow: 0 0 0 3px #fbbf24, 0 4px 10px rgba(0,0,0,0.6);
+      z-index: 20;
+    }
+    @keyframes pulseToken {
+      from { transform: scale(0.92); }
+      to { transform: scale(1.18); }
+    }
+
+    /* Double 3D Dice */
+    .die-box {
+      width: 54px;
+      height: 54px;
+      background: linear-gradient(145deg, #ffffff, #e2e8f0);
+      border-radius: 12px;
+      box-shadow: 0 6px 0 #94a3b8, 0 10px 18px rgba(0,0,0,0.45);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      padding: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .die-box.selected {
+      box-shadow: 0 0 0 3px #fbbf24, 0 6px 0 #d97706, 0 12px 20px rgba(251, 191, 36, 0.4);
+      transform: translateY(-3px);
+    }
+    .die-box.used {
+      opacity: 0.35;
+      transform: scale(0.92);
+      cursor: not-allowed;
+    }
+    .die-rolling {
+      animation: shakeDie 0.35s infinite;
+    }
+    @keyframes shakeDie {
+      0% { transform: rotate(0deg) scale(1.05); }
+      25% { transform: rotate(12deg) scale(1.1); }
+      50% { transform: rotate(-12deg) scale(1.05); }
+      75% { transform: rotate(8deg) scale(1.1); }
+      100% { transform: rotate(0deg) scale(1); }
+    }
+    .pip {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #0f172a;
+      margin: auto;
+    }
+    .pip.red { background: #dc2626; width: 11px; height: 11px; }
+
+    /* Chat Bubble Pop */
+    @keyframes popIn {
+      0% { opacity: 0; transform: translateY(8px) scale(0.92); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .banter-pop { animation: popIn 0.25s ease-out forwards; }
+  </style>
+</head>
+<body class="pb-24">
+
+  <!-- TOP HEADER -->
+  <header class="sticky top-0 z-40 glass-dark px-4 py-3 flex items-center justify-between border-b border-amber-400/20">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl gold-grad flex items-center justify-center text-slate-950 font-extrabold text-lg shadow-lg">🎲</div>
+      <div>
+        <h1 class="font-extrabold text-base tracking-tight text-white leading-none">SMART <span class="text-amber-400">LUDO</span></h1>
+        <span class="text-[10px] text-emerald-400 font-semibold tracking-wider uppercase">Double-Dice Naija Arena</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button onclick="switchTab('wallet')" class="glass px-3 py-1.5 rounded-full flex items-center gap-2 hover:border-amber-400/50 transition">
+        <span class="text-xs text-emerald-300 font-semibold">₦</span>
+        <span id="headerBalance" class="font-extrabold text-sm text-amber-400">0</span>
+        <span class="w-4 h-4 rounded-full bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center">+</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="max-w-lg mx-auto px-4 pt-4">
+
+    <!-- ==================== LOBBY TAB ==================== -->
+    <section id="tab-lobby" class="space-y-4">
+      <!-- Hero Banner -->
+      <div class="glass rounded-2xl p-4 relative overflow-hidden">
+        <div class="flex justify-between items-start">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">🔥 NAIJA DOUBLE DICE LIVE</span>
+            <h2 class="text-xl font-extrabold mt-2 text-white">Play Smart. Win Cash.</h2>
+            <p class="text-xs text-slate-300 mt-1">2, 3 & 4-Player Cash Tournaments, Private Rooms & Lively Naija AI.</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[10px] text-slate-400 uppercase">Player ID</p>
+            <p id="playerTag" class="text-xs font-bold text-emerald-400">#SL-8492</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode Selector -->
+      <div class="glass rounded-2xl p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm text-amber-400 uppercase tracking-wider">1. Choose Game Mode</h3>
+          <button onclick="toggleRulesModal(true)" class="text-xs text-emerald-300 underline font-semibold">Game Rules</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="selectMode('tournament')" id="mode-tournament" class="mode-btn p-3 rounded-xl border-2 border-amber-400 bg-amber-400/15 text-center transition">
+            <div class="text-xl mb-1">🏆</div>
+            <div class="text-xs font-bold text-white">Cash Arena</div>
+            <div class="text-[10px] text-amber-300">Bet & Win</div>
+          </button>
+          <button onclick="selectMode('friend')" id="mode-friend" class="mode-btn p-3 rounded-xl border border-white/10 bg-white/5 text-center transition">
+            <div class="text-xl mb-1">🤝</div>
+            <div class="text-xs font-bold text-white">Friend Match</div>
+            <div class="text-[10px] text-slate-400">Pass / Code</div>
+          </button>
+          <button onclick="selectMode('offline')" id="mode-offline" class="mode-btn p-3 rounded-xl border border-white/10 bg-white/5 text-center transition">
+            <div class="text-xl mb-1">🤖</div>
+            <div class="text-xs font-bold text-white">Offline AI</div>
+            <div class="text-[10px] text-slate-400">Free Practice</div>
+          </button>
+        </div>
+
+        <!-- Players Count -->
+        <div>
+          <label class="text-xs font-semibold text-slate-300 block mb-2">2. Number of Players</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="selectPlayers(2)" id="pcount-2" class="pcount-btn py-2 rounded-lg font-bold text-xs border border-amber-400 bg-amber-400/20 text-amber-300">2 Players (1v1)</button>
+            <button onclick="selectPlayers(3)" id="pcount-3" class="pcount-btn py-2 rounded-lg font-bold text-xs border border-white/10 bg-white/5 text-slate-300">3 Players</button>
+            <button onclick="selectPlayers(4)" id="pcount-4" class="pcount-btn py-2 rounded-lg font-bold text-xs border border-white/10 bg-white/5 text-slate-300">4 Players</button>
+          </div>
+        </div>
+
+        <!-- Win Style -->
+        <div>
+          <label class="text-xs font-semibold text-slate-300 block mb-2">3. Victory Rule</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="selectWinType('quick')" id="wintype-quick" class="py-2 px-3 rounded-lg font-bold text-xs border border-amber-400 bg-amber-400/20 text-amber-300">⚡ Quick (First 2 Seeds Home)</button>
+            <button onclick="selectWinType('classic')" id="wintype-classic" class="py-2 px-3 rounded-lg font-bold text-xs border border-white/10 bg-white/5 text-slate-300">👑 Classic (All 4 Seeds Home)</button>
+          </div>
+        </div>
+
+        <!-- Stake Selector (Shown for Cash Arena) -->
+        <div id="stakeSection">
+          <div class="flex justify-between items-center mb-2">
+            <label class="text-xs font-semibold text-slate-300">4. Select Entry Stake (₦)</label>
+            <span class="text-[11px] text-emerald-400 font-bold">Winner Takes 90% Pot!</span>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <button onclick="selectStake(500)" id="stake-500" class="stake-btn py-2 rounded-lg font-extrabold text-xs border border-amber-400 bg-amber-400/20 text-amber-300">₦500</button>
+            <button onclick="selectStake(1000)" id="stake-1000" class="stake-btn py-2 rounded-lg font-extrabold text-xs border border-white/10 bg-white/5 text-slate-300">₦1,000</button>
+            <button onclick="selectStake(2500)" id="stake-2500" class="stake-btn py-2 rounded-lg font-extrabold text-xs border border-white/10 bg-white/5 text-slate-300">₦2,500</button>
+            <button onclick="selectStake(5000)" id="stake-5000" class="stake-btn py-2 rounded-lg font-extrabold text-xs border border-white/10 bg-white/5 text-slate-300">₦5,000</button>
+          </div>
+          <div class="mt-3 p-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/20 flex justify-between items-center text-xs">
+            <span class="text-slate-300">Total Winning Payout:</span>
+            <span id="potentialWin" class="font-extrabold text-base text-emerald-400">₦900</span>
+          </div>
+        </div>
+
+        <!-- Friend Room Code (Shown for Friend Mode) -->
+        <div id="friendSection" class="hidden p-3 rounded-xl bg-white/5 border border-white/10 space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="text-xs text-slate-300">Private Room Code:</span>
+            <span id="roomCodeDisplay" class="font-mono font-extrabold text-amber-400 tracking-widest text-sm">SL-7741</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Share this code with friends or play Pass-and-Play on this device.</p>
+        </div>
+
+        <button onclick="startMatch()" class="w-full py-3.5 rounded-xl gold-grad text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 active:scale-98 transition">
+          START DOUBLE-DICE MATCH 🎲🎲
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== ARENA / GAME BOARD TAB ==================== -->
+    <section id="tab-arena" class="hidden space-y-3">
+      <!-- Top Match Bar -->
+      <div class="glass rounded-xl px-3 py-2 flex items-center justify-between text-xs">
+        <div>
+          <span id="matchBadge" class="font-bold text-amber-400">CASH ARENA</span>
+          <span id="matchPotBadge" class="ml-2 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">Pot: ₦900</span>
+        </div>
+        <button onclick="forfeitMatch()" class="text-rose-400 font-bold hover:underline">Leave Match</button>
+      </div>
+
+      <!-- AI Lively Banter Bar -->
+      <div id="banterBox" class="glass rounded-xl p-2.5 flex items-center gap-2.5 border-l-4 border-amber-400">
+        <div id="banterAvatar" class="w-8 h-8 rounded-full bg-amber-400/20 flex items-center justify-center text-sm shrink-0">🗣️</div>
+        <div class="flex-1 min-w-0">
+          <p id="banterName" class="text-[11px] font-bold text-amber-300">Arena Announcer</p>
+          <p id="banterText" class="text-xs text-white truncate">Welcome to Smart Ludo! Roll your double dice to enter the yard.</p>
+        </div>
+      </div>
+
+      <!-- Players Score & Seeds Status -->
+      <div id="playersHud" class="grid grid-cols-2 gap-2"></div>
+
+      <!-- 15x15 LUDO BOARD -->
+      <div class="flex justify-center">
+        <div id="ludoBoard" class="ludo-board"></div>
+      </div>
+
+      <!-- DOUBLE DICE & CONTROLS -->
+      <div class="glass rounded-2xl p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-[10px] uppercase tracking-wider text-slate-400">Active Turn</p>
+            <p id="turnIndicator" class="font-extrabold text-sm text-white">Your Turn (Red)</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <!-- Die 1 -->
+            <div onclick="selectDie(0)" id="die0" class="die-box"></div>
+            <!-- Die 2 -->
+            <div onclick="selectDie(1)" id="die1" class="die-box"></div>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <button id="rollBtn" onclick="handleHumanRoll()" class="flex-1 py-3 rounded-xl gold-grad text-slate-950 font-extrabold text-sm shadow-md active:scale-95 transition">
+            ROLL DOUBLE DICE 🎲🎲
+          </button>
+          <button id="combineBtn" onclick="playCombinedDice()" class="hidden px-3 py-3 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs shadow-md">
+            Move Total (<span id="combinedVal">0</span>)
+          </button>
+        </div>
+        <p id="moveHint" class="text-[11px] text-center text-amber-300 font-medium">Tap "Roll Double Dice" to begin!</p>
+      </div>
+    </section>
+
+    <!-- ==================== WALLET & DEPOSIT TAB ==================== -->
+    <section id="tab-wallet" class="hidden space-y-4">
+      <div class="glass rounded-2xl p-5 text-center space-y-1">
+        <p class="text-xs text-slate-400 uppercase tracking-wider">Available Betting Balance</p>
+        <h2 class="text-3xl font-extrabold text-amber-400">₦<span id="walletBalanceBig">0</span></h2>
+        <p class="text-[11px] text-emerald-400">Instant payouts upon match victory</p>
+      </div>
+
+      <!-- Exact Amount PalmPay Deposit Card -->
+      <div class="glass rounded-2xl p-4 space-y-3 border border-amber-400/30">
+        <div class="flex items-center justify-between">
+          <h3 class="font-extrabold text-sm text-white">Fund Wallet via Bank Transfer</h3>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-400/30">PALMPAY</span>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-950/80 border border-amber-400/30 space-y-2.5">
+          <div class="flex justify-between items-center">
+            <span class="text-xs text-slate-400">Bank Name:</span>
+            <span class="text-xs font-extrabold text-white">PalmPay</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-xs text-slate-400">Account Number:</span>
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-extrabold text-base text-amber-400 tracking-wider">8117344443</span>
+              <button onclick="copyText('8117344443')" class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[10px]">COPY</button>
+            </div>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-xs text-slate-400">Account Name:</span>
+            <span class="text-xs font-extrabold text-emerald-400">HAMMED AKINSOLA</span>
+          </div>
+        </div>
+
+        <div class="p-2.5 rounded-lg bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
+          ⚠️ <strong>IMPORTANT:</strong> Transfer the <strong>EXACT AMOUNT</strong> you enter below to <strong>8117344443 (HAMMED AKINSOLA)</strong> before clicking submit so the moderator can approve immediately.
+        </div>
+
+        <div class="space-y-2.5 pt-1">
+          <div>
+            <label class="text-xs text-slate-300 font-semibold block mb-1">Exact Amount Sent (₦)</label>
+            <input id="depositAmount" type="number" placeholder="e.g. 2000" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-white/15 text-white font-bold text-sm focus:outline-none focus:border-amber-400" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-300 font-semibold block mb-1">Your Sender Name / Transfer Reference</label>
+            <input id="depositSender" type="text" placeholder="e.g. Chinedu Okafor / Ref 9921" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-white/15 text-white text-sm focus:outline-none focus:border-amber-400" />
+          </div>
+          <button onclick="submitDepositRequest()" class="w-full py-3 rounded-xl gold-grad text-slate-950 font-extrabold text-sm shadow-lg">
+            I Have Sent Exact Amount — Submit for Approval
+          </button>
+        </div>
+      </div>
+
+      <!-- Deposit History -->
+      <div class="glass rounded-2xl p-4 space-y-2.5">
+        <h4 class="font-bold text-xs uppercase tracking-wider text-slate-300">Recent Deposit Requests</h4>
+        <div id="userDepositList" class="space-y-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- ==================== MODERATOR TAB (LOCKED BY ACCESS CODE) ==================== -->
+    <section id="tab-moderator" class="hidden space-y-4">
+      <!-- Lock Screen -->
+      <div id="modLockScreen" class="glass rounded-2xl p-6 text-center space-y-4 border border-amber-400/30">
+        <div class="w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-2xl mx-auto">🔐</div>
+        <div>
+          <h3 class="font-extrabold text-lg text-white">Moderator Verification Required</h3>
+          <p class="text-xs text-slate-300 mt-1">Enter your secret Moderator Access Code to verify PalmPay transfers and credit player wallets.</p>
+        </div>
+        <input id="modPasscodeInput" type="password" placeholder="Enter Moderator Code" class="w-full max-w-xs mx-auto block text-center tracking-widest px-4 py-3 rounded-xl bg-slate-950 border border-amber-400/40 text-amber-300 font-extrabold text-base focus:outline-none" />
+        <button onclick="unlockModerator()" class="w-full max-w-xs mx-auto block py-3 rounded-xl gold-grad text-slate-950 font-extrabold text-sm">
+          Unlock Moderator Desk
+        </button>
+        <p class="text-[10px] text-slate-500">Default Repo Code: <span class="text-slate-400 font-mono">SMART2026</span> (Change in index.html config)</p>
+      </div>
+
+      <!-- Unlocked Moderator Panel -->
+      <div id="modDashboard" class="hidden space-y-4">
+        <div class="glass rounded-2xl p-4 flex items-center justify-between border border-emerald-400/30">
+          <div>
+            <span class="text-[10px] font-bold uppercase text-emerald-400">● Authorized Moderator</span>
+            <h3 class="font-extrabold text-base text-white">PalmPay Deposit Approvals</h3>
+            <p class="text-[11px] text-slate-400">Account: 8117344443 • HAMMED AKINSOLA</p>
+          </div>
+          <button onclick="lockModerator()" class="px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-bold border border-rose-500/30">Lock</button>
+        </div>
+
+        <div id="modPendingList" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- BOTTOM NAVIGATION -->
+  <nav class="fixed bottom-0 inset-x-0 glass-dark border-t border-white/10 z-40">
+    <div class="max-w-lg mx-auto grid grid-cols-4 py-2">
+      <button onclick="switchTab('lobby')" id="nav-lobby" class="nav-item flex flex-col items-center gap-0.5 text-amber-400">
+        <span class="text-lg">🏠</span>
+        <span class="text-[10px] font-bold">Lobby</span>
+      </button>
+      <button onclick="switchTab('arena')" id="nav-arena" class="nav-item flex flex-col items-center gap-0.5 text-slate-400">
+        <span class="text-lg">🎲</span>
+        <span class="text-[10px] font-bold">Arena</span>
+      </button>
+      <button onclick="switchTab('wallet')" id="nav-wallet" class="nav-item flex flex-col items-center gap-0.5 text-slate-400">
+        <span class="text-lg">💳</span>
+        <span class="text-[10px] font-bold">Wallet</span>
+      </button>
+      <button onclick="switchTab('moderator')" id="nav-moderator" class="nav-item flex flex-col items-center gap-0.5 text-slate-400">
+        <span class="text-lg">🛡️</span>
+        <span class="text-[10px] font-bold">Moderator</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- RULES MODAL -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-md w-full p-5 space-y-3 border border-amber-400/40">
+      <div class="flex justify-between items-center">
+        <h3 class="font-extrabold text-base text-amber-400">Smart Ludo — Double Dice Rules</h3>
+        <button onclick="toggleRulesModal(false)" class="text-slate-400 hover:text-white font-bold">✕</button>
+      </div>
+      <ul class="text-xs text-slate-200 space-y-2 list-disc pl-4">
+        <li><strong>Double Dice Roll:</strong> Every turn rolls two dice. Click a die to select it, then tap a highlighted seed—or click <em>Move Total</em> to move one seed by both dice combined.</li>
+        <li><strong>Bringing Seeds Out:</strong> Any <strong>6</strong> on either die brings a seed out of your home yard onto your starting square.</li>
+        <li><strong>Bonus Rolls:</strong> Rolling <strong>Double 6s</strong> or <strong>capturing (cutting)</strong> an opponent's seed awards an extra roll! Rolling 3 consecutive Double-6s forfeits your turn.</li>
+        <li><strong>Safe Star Squares:</strong> Seeds resting on ⭐ squares cannot be captured.</li>
+        <li><strong>Exact-Amount Deposits:</strong> Transfer the exact requested Naira amount to <strong>8117344443 (PalmPay - HAMMED AKINSOLA)</strong> and submit for moderator approval.</li>
+      </ul>
+      <button onclick="toggleRulesModal(false)" class="w-full py-2.5 rounded-xl gold-grad text-slate-950 font-extrabold text-xs">Got It, Let's Play!</button>
+    </div>
+  </div>
+
+  <!-- WINNER MODAL -->
+  <div id="winnerModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-3xl max-w-sm w-full p-6 text-center space-y-4 border-2 border-amber-400">
+      <div class="text-5xl">🏆</div>
+      <h2 id="winnerTitle" class="text-2xl font-extrabold text-amber-400">YOU WON!</h2>
+      <p id="winnerSubtitle" class="text-xs text-slate-200">Dominated the Naija Double-Dice Arena!</p>
+      <div id="winnerPrizeBox" class="p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 font-extrabold text-lg text-emerald-300">
+        +₦900 Credited to Wallet
+      </div>
+      <button onclick="closeWinnerModal()" class="w-full py-3 rounded-xl gold-grad text-slate-950 font-extrabold text-sm">Back to Lobby</button>
+    </div>
+  </div>
+
+<script>
+/**
+ * ============================================================================
+ * 1. CONFIGURATION & SUPABASE INITIALIZATION
+ * ============================================================================
+ */
+const APP_CONFIG = {
+  SUPABASE_URL: "https://sxccmzpcuixklwwzblju.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_gORihw1DBoV6ISzer7vkjQ_ez4W6ecW",
+  MODERATOR_ACCESS_CODE: "SMART2026", // <--- CHANGE YOUR SECRET MODERATOR CODE HERE
+  PAYMENT_ACCOUNT: {
+    bank: "PalmPay",
+    number: "8117344443",
+    name: "HAMMED AKINSOLA"
+  }
+};
+
+let supabaseClient = null;
+try {
+  if (window.supabase) {
+    supabaseClient = window.supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_ANON_KEY);
+  }
+} catch (e) {
+  console.warn("Running with local state fallback:", e);
+}
+
+/**
+ * ============================================================================
+ * 2. APP STATE & WALLET / MODERATOR STORAGE
+ * ============================================================================
+ */
+const state = {
+  playerId: localStorage.getItem('sl_player_id') || ('SL-' + Math.floor(1000 + Math.random() * 9000)),
+  balance: parseInt(localStorage.getItem('sl_balance') || '1500', 10), // Starter demo bonus ₦1,500
+  mode: 'tournament', // 'tournament' | 'friend' | 'offline'
+  playerCount: 2,
+  winType: 'quick', // 'quick' (2 seeds) | 'classic' (4 seeds)
+  stake: 500,
+  modUnlocked: false,
+  deposits: JSON.parse(localStorage.getItem('sl_deposits') || '[]')
+};
+localStorage.setItem('sl_player_id', state.playerId);
+
+function saveState() {
+  localStorage.setItem('sl_balance', state.balance.toString());
+  localStorage.setItem('sl_deposits', JSON.stringify(state.deposits));
+  updateWalletUI();
+}
+
+function updateWalletUI() {
+  document.getElementById('headerBalance').textContent = state.balance.toLocaleString();
+  document.getElementById('walletBalanceBig').textContent = state.balance.toLocaleString();
+  document.getElementById('playerTag').textContent = '#' + state.playerId;
+  renderUserDeposits();
+  if (state.modUnlocked) renderModDeposits();
+}
+
+/**
+ * ============================================================================
+ * 3. SOUND EFFECTS (WEB AUDIO API)
+ * ============================================================================
+ */
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playTone(freq, type = 'sine', duration = 0.12) {
+  try {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch (e) {}
+}
+
+/**
+ * ============================================================================
+ * 4. NAVIGATION & LOBBY CONTROLS
+ * ============================================================================
+ */
+function switchTab(tab) {
+  ['lobby', 'arena', 'wallet', 'moderator'].forEach(t => {
+    document.getElementById('tab-' + t).classList.add('hidden');
+    const nav = document.getElementById('nav-' + t);
+    nav.classList.remove('text-amber-400');
+    nav.classList.add('text-slate-400');
+  });
+  document.getElementById('tab-' + tab).classList.remove('hidden');
+  const activeNav = document.getElementById('nav-' + tab);
+  activeNav.classList.remove('text-slate-400');
+  activeNav.classList.add('text-amber-400');
+}
+
+function selectMode(mode) {
+  state.mode = mode;
+  ['tournament', 'friend', 'offline'].forEach(m => {
+    const btn = document.getElementById('mode-' + m);
+    if (m === mode) {
+      btn.className = 'mode-btn p-3 rounded-xl border-2 border-amber-400 bg-amber-400/15 text-center transition';
+    } else {
+      btn.className = 'mode-btn p-3 rounded-xl border border-white/10 bg-white/5 text-center transition';
+    }
+  });
+  document.getElementById('stakeSection').classList.toggle('hidden', mode !== 'tournament');
+  document.getElementById('friendSection').classList.toggle('hidden', mode !== 'friend');
+  if (mode === 'friend') {
+    document.getElementById('roomCodeDisplay').textContent = 'SL-' + Math.floor(1000 + Math.random() * 9000);
+  }
+}
+
+function selectPlayers(count) {
+  state.playerCount = count;
+  [2, 3, 4].forEach(c => {
+    const btn = document.getElementById('pcount-' + c);
+    btn.className = c === count
+      ? 'pcount-btn py-2 rounded-lg font-bold text-xs border border-amber-400 bg-amber-400/20 text-amber-300'
+      : 'pcount-btn py-2 rounded-lg font-bold text-xs border border-white/10 bg-white/5 text-slate-300';
+  });
+  updatePotentialWin();
+}
+
+function selectWinType(type) {
+  state.winType = type;
+  ['quick', 'classic'].forEach(t => {
+    const btn = document.getElementById('wintype-' + t);
+    btn.className = t === type
+      ? 'py-2 px-3 rounded-lg font-bold text-xs border border-amber-400 bg-amber-400/20 text-amber-300'
+      : 'py-2 px-3 rounded-lg font-bold text-xs border border-white/10 bg-white/5 text-slate-300';
+  });
+}
+
+function selectStake(amount) {
+  state.stake = amount;
+  [500, 1000, 2500, 5000].forEach(s => {
+    const btn = document.getElementById('stake-' + s);
+    btn.className = s === amount
+      ? 'stake-btn py-2 rounded-lg font-extrabold text-xs border border-amber-400 bg-amber-400/20 text-amber-300'
+      : 'stake-btn py-2 rounded-lg font-extrabold text-xs border border-white/10 bg-white/5 text-slate-300';
+  });
+  updatePotentialWin();
+}
+
+function updatePotentialWin() {
+  const pot = Math.floor(state.stake * state.playerCount * 0.9);
+  document.getElementById('potentialWin').textContent = '₦' + pot.toLocaleString();
+}
+
+function toggleRulesModal(show) {
+  document.getElementById('rulesModal').classList.toggle('hidden', !show);
+}
+
+function copyText(txt) {
+  navigator.clipboard.writeText(txt);
+  alert('Copied: ' + txt);
+}
+
+/**
+ * ============================================================================
+ * 5. WALLET DEPOSIT & MODERATOR APPROVAL FLOW (WITH SUPABASE SYNC)
+ * ============================================================================
+ */
+async function submitDepositRequest() {
+  const amount = parseInt(document.getElementById('depositAmount').value, 10);
+  const sender = document.getElementById('depositSender').value.trim();
+
+  if (!amount || amount < 100) {
+    alert('Please enter the exact Naira amount (minimum ₦100).');
+    return;
+  }
+  if (!sender) {
+    alert('Please enter your sender name or transfer reference.');
+    return;
+  }
+
+  const req = {
+    id: 'DEP-' + Date.now().toString().slice(-6),
+    player_id: state.playerId,
+    amount: amount,
+    sender_name: sender,
+    status: 'pending',
+    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  };
+
+  state.deposits.unshift(req);
+  saveState();
+
+  // Sync to Supabase if table exists
+  if (supabaseClient) {
+    try {
+      await supabaseClient.from('deposits').insert([{
+        player_id: req.player_id,
+        amount: req.amount,
+        sender_name: req.sender_name,
+        status: 'pending'
+      }]);
+    } catch (err) {
+      console.log('Saved locally; create deposits table in Supabase for cloud sync.');
+    }
+  }
+
+  document.getElementById('depositAmount').value = '';
+  document.getElementById('depositSender').value = '';
+  alert(`Deposit request of ₦${amount.toLocaleString()} submitted! Open the Moderator tab with your code to approve.`);
+}
+
+function renderUserDeposits() {
+  const list = document.getElementById('userDepositList');
+  if (!state.deposits.length) {
+    list.innerHTML = `<p class="text-slate-500 text-center py-2">No deposit requests yet.</p>`;
+    return;
+  }
+  list.innerHTML = state.deposits.map(d => `
+    <div class="p-2.5 rounded-xl bg-white/5 flex justify-between items-center">
+      <div>
+        <p class="font-bold text-white">₦${d.amount.toLocaleString()} <span class="text-slate-400 font-normal">• ${d.sender_name}</span></p>
+        <p class="text-[10px] text-slate-400">${d.id} at ${d.created_at}</p>
+      </div>
+      <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+        d.status === 'approved' ? 'bg-emerald-500/20 text-emerald-300' :
+        d.status === 'rejected' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'
+      }">${d.status}</span>
+    </div>
+  `).join('');
+}
+
+function unlockModerator() {
+  const code = document.getElementById('modPasscodeInput').value.trim();
+  if (code === APP_CONFIG.MODERATOR_ACCESS_CODE) {
+    state.modUnlocked = true;
+    document.getElementById('modPasscodeInput').value = '';
+    document.getElementById('modLockScreen').classList.add('hidden');
+    document.getElementById('modDashboard').classList.remove('hidden');
+    renderModDeposits();
+    playTone(660, 'triangle', 0.15);
+  } else {
+    playTone(180, 'sawtooth', 0.25);
+    alert('Invalid Moderator Access Code!');
+  }
+}
+
+function lockModerator() {
+  state.modUnlocked = false;
+  document.getElementById('modLockScreen').classList.remove('hidden');
+  document.getElementById('modDashboard').classList.add('hidden');
+}
+
+function renderModDeposits() {
+  const container = document.getElementById('modPendingList');
+  if (!state.deposits.length) {
+    container.innerHTML = `<div class="glass rounded-xl p-6 text-center text-xs text-slate-400">No player deposit submissions yet.</div>`;
+    return;
+  }
+  container.innerHTML = state.deposits.map(d => `
+    <div class="glass rounded-xl p-3.5 space-y-2 border ${d.status === 'pending' ? 'border-amber-400/40' : 'border-white/10'}">
+      <div class="flex justify-between items-start">
+        <div>
+          <span class="text-[10px] font-mono text-amber-400">${d.id} • Player #${d.player_id}</span>
+          <h4 class="font-extrabold text-base text-white">₦${d.amount.toLocaleString()}</h4>
+          <p class="text-xs text-slate-300">Sender: <strong>${d.sender_name}</strong></p>
+        </div>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+          d.status === 'approved' ? 'bg-emerald-500/20 text-emerald-300' :
+          d.status === 'rejected' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'
+        }">${d.status}</span>
+      </div>
+      ${d.status === 'pending' ? `
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button onclick="approveDeposit('${d.id}')" class="py-2 rounded-lg bg-emerald-500 text-slate-950 font-extrabold text-xs">✓ Confirm & Credit</button>
+          <button onclick="rejectDeposit('${d.id}')" class="py-2 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold text-xs">✕ Reject</button>
+        </div>
+      ` : ''}
+    </div>
+  `).join('');
+}
+
+async function approveDeposit(id) {
+  const dep = state.deposits.find(d => d.id === id);
+  if (!dep || dep.status !== 'pending') return;
+  dep.status = 'approved';
+  if (dep.player_id === state.playerId) {
+    state.balance += dep.amount;
+  }
+  saveState();
+  playTone(780, 'sine', 0.2);
+
+  if (supabaseClient) {
+    try {
+      await supabaseClient.from('deposits').update({ status: 'approved' }).eq('sender_name', dep.sender_name);
+    } catch (e) {}
+  }
+}
+
+function rejectDeposit(id) {
+  const dep = state.deposits.find(d => d.id === id);
+  if (!dep || dep.status !== 'pending') return;
+  dep.status = 'rejected';
+  saveState();
+}
+
+/**
+ * ============================================================================
+ * 6. LUDO 15x15 BOARD GEOMETRY & DOUBLE-DICE GAME ENGINE
+ * ============================================================================
+ */
+const MAIN_TRACK = [
+  [6,1],[6,2],[6,3],[6,4],[6,5],
+  [5,6],[4,6],[3,6],[2,6],[1,6],[0,6],
+  [0,7],[0,8],
+  [1,8],[2,8],[3,8],[4,8],[5,8],
+  [6,9],[6,10],[6,11],[6,12],[6,13],[6,14],
+  [7,14],[8,14],
+  [8,13],[8,12],[8,11],[8,10],[8,9],
+  [9,8],[10,8],[11,8],[12,8],[13,8],[14,8],
+  [14,7],[14,6],
+  [13,6],[12,6],[11,6],[10,6],[9,6],
+  [8,5],[8,4],[8,3],[8,2],[8,1],[8,0],
+  [7,0],[6,0]
+];
+
+const SAFE_INDICES = [0, 8, 13, 21, 26, 34, 39, 47];
+
+const PLAYER_CONFIGS = [
+  {
+    id: 0, name: 'You (Red)', color: '#ef4444', bg: 'bg-red-500', text: 'text-red-400',
+    startIdx: 0,
+    homeStretch: [[7,1],[7,2],[7,3],[7,4],[7,5],[7,6]],
+    yard: [[2,2],[2,3],[3,2],[3,3]]
+  },
+  {
+    id: 1, name: 'Chinedu_Boss', color: '#eab308', bg: 'bg-yellow-400', text: 'text-yellow-300',
+    startIdx: 26,
+    homeStretch: [[7,13],[7,12],[7,11],[7,10],[7,9],[7,8]],
+    yard: [[11,11],[11,12],[12,11],[12,12]]
+  },
+  {
+    id: 2, name: 'Tunde_King', color: '#22c55e', bg: 'bg-emerald-500', text: 'text-emerald-400',
+    startIdx: 13,
+    homeStretch: [[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]],
+    yard: [[2,11],[2,12],[3,11],[3,12]]
+  },
+  {
+    id: 3, name: 'Zainab_Vibes', color: '#3b82f6', bg: 'bg-blue-500', text: 'text-blue-400',
+    startIdx: 39,
+    homeStretch: [[13,7],[12,7],[11,7],[10,7],[9,7],[8,7]],
+    yard: [[11,2],[11,3],[12,2],[12,3]]
+  }
+];
+
+const NAIJA_BANTER = {
+  roll6: [
+    "Oya! Six don land, make we scatter yard!",
+    "Double trouble! Who dey near my lane?",
+    "Sharp guy! Seed don enter battlefield!"
+  ],
+  capture: [
+    "WOTOWOTO!! Go back to your village yard! 😂🔥",
+    "E shock you?! Nobody safe for Smart Ludo!",
+    "Omo I don chop your seed! Clean sweep!"
+  ],
+  aiTurn: [
+    "Make I calculate this angle well well...",
+    "Abeg no cut me o, I dey manage this seed!",
+    "Watch how Naija Ludo pro dey move!"
+  ],
+  aiWin: [
+    "GG! Smart Ludo champion of Lagos! 🏆",
+    "Too easy! Run am back if you get mind!"
+  ]
+};
+
+let game = null;
+
+function triggerBanter(speaker, text, emoji = '🗣️') {
+  const box = document.getElementById('banterBox');
+  document.getElementById('banterAvatar').textContent = emoji;
+  document.getElementById('banterName').textContent = speaker;
+  document.getElementById('banterText').textContent = text;
+  box.classList.remove('banter-pop');
+  void box.offsetWidth;
+  box.classList.add('banter-pop');
+}
+
+function randomLine(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function startMatch() {
+  if (state.mode === 'tournament') {
+    if (state.balance < state.stake) {
+      alert(`Insufficient balance! You need ₦${state.stake.toLocaleString()} to enter this Cash Arena.`);
+      switchTab('wallet');
+      return;
+    }
+    state.balance -= state.stake;
+    saveState();
+  }
+
+  // Select active player slots
+  const slotOrder = state.playerCount === 2 ? [0, 1] : state.playerCount === 3 ? [0, 2, 1] : [0, 2, 1, 3];
+  const players = slotOrder.map((cfgIdx, turnIdx) => {
+    const cfg = PLAYER_CONFIGS[cfgIdx];
+    const isHuman = turnIdx === 0 || state.mode === 'friend';
+    const label = state.mode === 'friend' && turnIdx > 0 ? `Friend ${turnIdx + 1}` : cfg.name;
+    return {
+      ...cfg,
+      name: label,
+      isHuman,
+      tokens: [-1, -1, -1, -1] // -1 = yard, 0..50 = track steps, 51..56 = home stretch (56 = finished)
+    };
+  });
+
+  const pot = state.mode === 'tournament' ? Math.floor(state.stake * state.playerCount * 0.9) : 0;
+
+  game = {
+    players,
+    turn: 0,
+    dice: [6, 6],
+    used: [true, true],
+    selectedDie: 0,
+    rolled: false,
+    consecutiveDoubles: 0,
+    pot,
+    active: true
+  };
+
+  document.getElementById('matchBadge').textContent =
+    state.mode === 'tournament' ? 'CASH ARENA' : state.mode === 'friend' ? 'FRIEND MATCH' : 'OFFLINE AI';
+  document.getElementById('matchPotBadge').textContent = pot > 0 ? `Pot: ₦${pot.toLocaleString()}` : 'Free Play';
+
+  switchTab('arena');
+  renderDiceVisuals();
+  renderBoard();
+  updateTurnUI();
+  triggerBanter('Arena Host', `Match started! ${state.winType === 'quick' ? 'First to bring 2 seeds home wins!' : 'Bring all 4 seeds home to win!'}`, '🎙️');
+}
+
+function forfeitMatch() {
+  if (!game || !game.active) {
+    switchTab('lobby');
+    return;
+  }
+  if (confirm('Leave current match? Any active bet stake will be forfeited.')) {
+    game.active = false;
+    switchTab('lobby');
+  }
+}
+
+/**
+ * ============================================================================
+ * 7. DOUBLE DICE ROLLING & MOVE VALIDATION
+ * ============================================================================
+ */
+function renderDiceVisuals(rolling = false) {
+  const pipPatterns = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8]
+  };
+
+  [0, 1].forEach(idx => {
+    const el = document.getElementById('die' + idx);
+    const val = game ? game.dice[idx] : 6;
+    const isUsed = game ? game.used[idx] : false;
+    const isSelected = game && !isUsed && game.selectedDie === idx;
+
+    el.className = `die-box ${rolling ? 'die-rolling' : ''} ${isUsed ? 'used' : ''} ${isSelected ? 'selected' : ''}`;
+    let cells = '';
+    for (let i = 0; i < 9; i++) {
+      if (pipPatterns[val].includes(i)) {
+        cells += `<span class="pip ${val === 6 ? 'red' : ''}"></span>`;
+      } else {
+        cells += `<span></span>`;
+      }
+    }
+    el.innerHTML = cells;
+  });
+}
+
+function selectDie(idx) {
+  if (!game || !game.rolled || game.used[idx]) return;
+  const p = game.players[game.turn];
+  if (!p.isHuman) return;
+  game.selectedDie = idx;
+  renderDiceVisuals();
+  renderBoard();
+}
+
+function handleHumanRoll() {
+  if (!game || !game.active || game.rolled) return;
+  const p = game.players[game.turn];
+  if (!p.isHuman) return;
+  executeDiceRoll();
+}
+
+function executeDiceRoll() {
+  const p = game.players[game.turn];
+  playTone(420, 'square', 0.08);
+  renderDiceVisuals(true);
+  document.getElementById('rollBtn').disabled = true;
+
+  setTimeout(() => {
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    game.dice = [d1, d2];
+    game.used = [false, false];
+    game.rolled = true;
+    game.selectedDie = 0;
+
+    if (d1 === 6 && d2 === 6) {
+      game.consecutiveDoubles++;
+      if (game.consecutiveDoubles >= 3) {
+        renderDiceVisuals(false);
+        triggerBanter(p.name, "Omo! Three Double-6s in a row! Turn forfeited!", "😱");
+        setTimeout(() => nextTurn(false), 1100);
+        return;
+      }
+      triggerBanter(p.name, randomLine(NAIJA_BANTER.roll6), "🔥");
+    } else {
+      game.consecutiveDoubles = 0;
+      if (d1 === 6 || d2 === 6) {
+        triggerBanter(p.name, randomLine(NAIJA_BANTER.roll6), "🎲");
+      }
+    }
+
+    renderDiceVisuals(false);
+    evaluateAvailableMoves();
+  }, 380);
+}
+
+function canTokenMove(tokenSteps, dieVal) {
+  if (tokenSteps === 56) return false; // Already home
+  if (tokenSteps === -1) return dieVal === 6;
+  return tokenSteps + dieVal <= 56;
+}
+
+function getPlayableTokensForDie(player, dieVal) {
+  const playable = [];
+  player.tokens.forEach((steps, idx) => {
+    if (canTokenMove(steps, dieVal)) playable.push(idx);
+  });
+  return playable;
+}
+
+function evaluateAvailableMoves() {
+  const p = game.players[game.turn];
+
+  // Auto-select unused die if current is used
+  if (game.used[0] && !game.used[1]) game.selectedDie = 1;
+  if (game.used[1] && !game.used[0]) game.selectedDie = 0;
+
+  const moves0 = !game.used[0] ? getPlayableTokensForDie(p, game.dice[0]) : [];
+  const moves1 = !game.used[1] ? getPlayableTokensForDie(p, game.dice[1]) : [];
+
+  // Switch selected die automatically if selected die has 0 moves but the other die has valid moves
+  if (game.selectedDie === 0 && moves0.length === 0 && moves1.length > 0) game.selectedDie = 1;
+  if (game.selectedDie === 1 && moves1.length === 0 && moves0.length > 0) game.selectedDie = 0;
+
+  renderDiceVisuals();
+  renderBoard();
+
+  // Check if NO moves left at all
+  if (moves0.length === 0 && moves1.length === 0) {
+    document.getElementById('combineBtn').classList.add('hidden');
+    document.getElementById('moveHint').textContent = `No valid moves for ${p.name}. Passing turn...`;
+    const bonus = (game.dice[0] === 6 && game.dice[1] === 6);
+    setTimeout(() => nextTurn(bonus), 950);
+    return;
+  }
+
+  // Check if combined move is possible (both dice unused, at least one active token can move d1+d2)
+  const bothUnused = !game.used[0] && !game.used[1];
+  const combinedSum = game.dice[0] + game.dice[1];
+  const canCombine = bothUnused && p.tokens.some(s => s >= 0 && s + combinedSum <= 56);
+  const combineBtn = document.getElementById('combineBtn');
+  if (p.isHuman && canCombine) {
+    combineBtn.classList.remove('hidden');
+    document.getElementById('combinedVal').textContent = combinedSum;
+  } else {
+    combineBtn.classList.add('hidden');
+  }
+
+  if (p.isHuman) {
+    const activeVal = game.dice[game.selectedDie];
+    document.getElementById('moveHint').textContent = `Tap a glowing seed to move ${activeVal} step${activeVal > 1 ? 's' : ''}`;
+  } else {
+    document.getElementById('moveHint').textContent = `${p.name} is thinking...`;
+    setTimeout(executeAIMove, 650);
+  }
+}
+
+function playCombinedDice() {
+  if (!game || !game.rolled || game.used[0] || game.used[1]) return;
+  const p = game.players[game.turn];
+  if (!p.isHuman) return;
+
+  const total = game.dice[0] + game.dice[1];
+  const tokenIdx = p.tokens.findIndex(s => s >= 0 && s + total <= 56);
+  if (tokenIdx === -1) return;
+
+  game.used = [true, true];
+  applyTokenStep(p, tokenIdx, total);
+}
+
+function handleTokenClick(playerIdx, tokenIdx) {
+  if (!game || !game.active || !game.rolled) return;
+  if (playerIdx !== game.turn) return;
+  const p = game.players[playerIdx];
+  if (!p.isHuman) return;
+
+  const dieIdx = game.selectedDie;
+  if (game.used[dieIdx]) return;
+
+  const dieVal = game.dice[dieIdx];
+  if (!canTokenMove(p.tokens[tokenIdx], dieVal)) return;
+
+  game.used[dieIdx] = true;
+  applyTokenStep(p, tokenIdx, dieVal);
+}
+
+function applyTokenStep(player, tokenIdx, stepsToMove) {
+  let cur = player.tokens[tokenIdx];
+  let captured = false;
+
+  if (cur === -1 && stepsToMove === 6) {
+    player.tokens[tokenIdx] = 0;
+    playTone(540, 'sine', 0.14);
+  } else {
+    player.tokens[tokenIdx] = cur + stepsToMove;
+    playTone(480, 'sine', 0.1);
+  }
+
+  const newSteps = player.tokens[tokenIdx];
+
+  // Check capture on main track (steps 0..50)
+  if (newSteps >= 0 && newSteps <= 50) {
+    const globalIdx = (player.startIdx + newSteps) % 52;
+    if (!SAFE_INDICES.includes(globalIdx)) {
+      game.players.forEach((opp, oppIdx) => {
+        if (oppIdx === game.turn) return;
+        opp.tokens.forEach((oppSteps, oppTokIdx) => {
+          if (oppSteps >= 0 && oppSteps <= 50) {
+            const oppGlobal = (opp.startIdx + oppSteps) % 52;
+            if (oppGlobal === globalIdx) {
+              opp.tokens[oppTokIdx] = -1; // Send opponent back to yard!
+              captured = true;
+            }
+          }
+        });
+      });
+    }
+  }
+
+  if (captured) {
+    playTone(220, 'sawtooth', 0.28);
+    triggerBanter(player.name, randomLine(NAIJA_BANTER.capture), "💥");
+  } else if (newSteps === 56) {
+    playTone(760, 'triangle', 0.25);
+    triggerBanter(player.name, "One seed don enter house safely! 🏠", "🎉");
+  }
+
+  renderBoard();
+  updatePlayersHud();
+
+  // Check Victory
+  const finishedCount = player.tokens.filter(s => s === 56).length;
+  const targetSeeds = state.winType === 'quick' ? 2 : 4;
+  if (finishedCount >= targetSeeds) {
+    endMatchWithWinner(player);
+    return;
+  }
+
+  // If capture happened, grant immediate bonus roll!
+  if (captured) {
+    game.rolled = false;
+    game.used = [true, true];
+    document.getElementById('combineBtn').classList.add('hidden');
+    updateTurnUI(true);
+    return;
+  }
+
+  // Check if second die still has moves
+  if (!game.used[0] || !game.used[1]) {
+    evaluateAvailableMoves();
+  } else {
+    const gotDoubleSix = (game.dice[0] === 6 && game.dice[1] === 6);
+    setTimeout(() => nextTurn(gotDoubleSix), 450);
+  }
+}
+
+function executeAIMove() {
+  if (!game || !game.active) return;
+  const p = game.players[game.turn];
+  const dieIdx = !game.used[0] ? 0 : 1;
+  game.selectedDie = dieIdx;
+  const dieVal = game.dice[dieIdx];
+  const playable = getPlayableTokensForDie(p, dieVal);
+
+  if (playable.length === 0) {
+    game.used[dieIdx] = true;
+    evaluateAvailableMoves();
+    return;
+  }
+
+  // Smart AI Priority: 1) Capture opponent, 2) Enter Home 56, 3) Bring out of yard, 4) Advance furthest seed
+  let bestToken = playable[0];
+  let bestScore = -999;
+
+  playable.forEach(tokIdx => {
+    const s = p.tokens[tokIdx];
+    let score = 0;
+    const nextS = s === -1 ? 0 : s + dieVal;
+
+    if (nextS === 56) score += 100;
+    if (s === -1) score += 60;
+    if (nextS >= 0 && nextS <= 50) {
+      const gIdx = (p.startIdx + nextS) % 52;
+      if (SAFE_INDICES.includes(gIdx)) score += 30;
+      game.players.forEach((opp, oIdx) => {
+        if (oIdx !== game.turn) {
+          opp.tokens.forEach(os => {
+            if (os >= 0 && os <= 50 && ((opp.startIdx + os) % 52) === gIdx && !SAFE_INDICES.includes(gIdx)) {
+              score += 150; // High priority capture!
+            }
+          });
+        }
+      });
+    }
+    score += nextS * 0.5;
+    if (score > bestScore) {
+      bestScore = score;
+      bestToken = tokIdx;
+    }
+  });
+
+  if (Math.random() < 0.35) {
+    triggerBanter(p.name, randomLine(NAIJA_BANTER.aiTurn), "🤖");
+  }
+
+  game.used[dieIdx] = true;
+  applyTokenStep(p, bestToken, dieVal);
+}
+
+function nextTurn(bonusRoll = false) {
+  if (!game || !game.active) return;
+  if (!bonusRoll) {
+    game.turn = (game.turn + 1) % game.players.length;
+    game.consecutiveDoubles = 0;
+  }
+  game.rolled = false;
+  game.used = [true, true];
+  document.getElementById('combineBtn').classList.add('hidden');
+  renderDiceVisuals();
+  renderBoard();
+  updateTurnUI(bonusRoll);
+}
+
+function updateTurnUI(bonus = false) {
+  const p = game.players[game.turn];
+  document.getElementById('turnIndicator').innerHTML = `<span class="${p.text}">${p.name}</span> ${bonus ? '🔥 (Bonus Roll!)' : ''}`;
+  updatePlayersHud();
+
+  const rollBtn = document.getElementById('rollBtn');
+  if (p.isHuman) {
+    rollBtn.disabled = false;
+    rollBtn.classList.remove('opacity-50');
+    document.getElementById('moveHint').textContent = bonus ? 'Bonus Roll! Tap Roll Double Dice!' : 'Your turn — tap Roll Double Dice!';
+  } else {
+    rollBtn.disabled = true;
+    rollBtn.classList.add('opacity-50');
+    document.getElementById('moveHint').textContent = `${p.name} is rolling...`;
+    setTimeout(executeDiceRoll, 750);
+  }
+}
+
+function updatePlayersHud() {
+  const hud = document.getElementById('playersHud');
+  const target = state.winType === 'quick' ? 2 : 4;
+  hud.innerHTML = game.players.map((p, idx) => {
+    const homeCount = p.tokens.filter(s => s === 56).length;
+    const isActive = idx === game.turn;
+    return `
+      <div class="glass rounded-xl px-3 py-2 flex items-center justify-between border ${isActive ? 'border-amber-400 bg-amber-400/10' : 'border-white/5'}">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-3 h-3 rounded-full ${p.bg} shrink-0"></span>
+          <span class="text-xs font-bold text-white truncate">${p.name}</span>
+        </div>
+        <span class="text-[11px] font-extrabold text-amber-300">${homeCount}/${target} 🏠</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function endMatchWithWinner(winner) {
+  game.active = false;
+  const humanWon = winner.id === 0;
+  document.getElementById('winnerTitle').textContent = humanWon ? 'YOU WON THE ARENA!' : `${winner.name} WON!`;
+  document.getElementById('winnerSubtitle').textContent = humanWon
+    ? 'Masterful double-dice strategy! Your winnings have been added.'
+    : randomLine(NAIJA_BANTER.aiWin);
+
+  const prizeBox = document.getElementById('winnerPrizeBox');
+  if (game.pot > 0 && humanWon) {
+    state.balance += game.pot;
+    saveState();
+    prizeBox.textContent = `+₦${game.pot.toLocaleString()} Credited to Wallet!`;
+    prizeBox.classList.remove('hidden');
+  } else if (game.pot > 0 && !humanWon) {
+    prizeBox.textContent = `₦${game.pot.toLocaleString()} Pot Won by ${winner.name}`;
+    prizeBox.classList.remove('hidden');
+  } else {
+    prizeBox.classList.add('hidden');
+  }
+
+  playTone(880, 'triangle', 0.35);
+  document.getElementById('winnerModal').classList.remove('hidden');
+}
+
+function closeWinnerModal() {
+  document.getElementById('winnerModal').classList.add('hidden');
+  switchTab('lobby');
+}
+
+/**
+ * ============================================================================
+ * 8. 15x15 BOARD RENDERER
+ * ============================================================================
+ */
+function getTokenCoords(player, tokenSteps, tokenIdx) {
+  if (tokenSteps === -1) return player.yard[tokenIdx];
+  if (tokenSteps <= 50) {
+    const gIdx = (player.startIdx + tokenSteps) % 52;
+    return MAIN_TRACK[gIdx];
+  }
+  const stretchIdx = Math.min(tokenSteps - 51, 5);
+  return player.homeStretch[stretchIdx];
+}
+
+function renderBoard() {
+  const board = document.getElementById('ludoBoard');
+  // Map tokens onto grid cells
+  const cellTokens = {};
+  if (game) {
+    const activePlayer = game.players[game.turn];
+    const activeDieVal = game.rolled && !game.used[game.selectedDie] ? game.dice[game.selectedDie] : null;
+
+    game.players.forEach((p, pIdx) => {
+      p.tokens.forEach((steps, tIdx) => {
+        const [r, c] = getTokenCoords(p, steps, tIdx);
+        const key = `${r}-${c}`;
+        if (!cellTokens[key]) cellTokens[key] = [];
+        const isPlayable = pIdx === game.turn && p.isHuman && activeDieVal !== null && canTokenMove(steps, activeDieVal);
+        cellTokens[key].push({ pIdx, tIdx, bg: p.bg, isPlayable });
+      });
+    });
+  }
+
+  let html = '';
+  for (let r = 0; r < 15; r++) {
+    for (let c = 0; c < 15; c++) {
+      let bgClass = 'bg-slate-50';
+      let star = '';
+
+      // 4 Corner Yards
+      if (r < 6 && c < 6) bgClass = 'bg-red-500';
+      else if (r < 6 && c > 8) bgClass = 'bg-emerald-500';
+      else if (r > 8 && c < 6) bgClass = 'bg-blue-500';
+      else if (r > 8 && c > 8) bgClass = 'bg-yellow-400';
+      // Center Home Crown
+      else if (r >= 6 && r <= 8 && c >= 6 && c <= 8) bgClass = 'bg-slate-900';
+      // Colored Home Stretches & Start Squares
+      else if ((r === 7 && c >= 1 && c <= 5) || (r === 6 && c === 1)) bgClass = 'bg-red-400';
+      else if ((c === 7 && r >= 1 && r <= 5) || (r === 1 && c === 8)) bgClass = 'bg-emerald-400';
+      else if ((r === 7 && c >= 9 && c <= 13) || (r === 8 && c === 13)) bgClass = 'bg-yellow-300';
+      else if ((c === 7 && r >= 9 && r <= 13) || (r === 13 && c === 6)) bgClass = 'bg-blue-400';
+
+      // White inner yard boxes
+      if ((r >= 1 && r <= 4 && c >= 1 && c <= 4) ||
+          (r >= 1 && r <= 4 && c >= 10 && c <= 13) ||
+          (r >= 10 && r <= 13 && c >= 1 && c <= 4) ||
+          (r >= 10 && r <= 13 && c >= 10 && c <= 13)) {
+        bgClass = 'bg-white';
+      }
+
+      // Safe Star Squares
+      const trackIdx = MAIN_TRACK.findIndex(([tr, tc]) => tr === r && tc === c);
+      if (trackIdx !== -1 && SAFE_INDICES.includes(trackIdx)) {
+        star = `<span class="text-[10px] opacity-60 select-none">⭐</span>`;
+      }
+      if (r === 7 && c === 7) star = `<span class="text-xs">👑</span>`;
+
+      const tokensHere = cellTokens[`${r}-${c}`] || [];
+      let tokensHtml = '';
+      if (tokensHere.length > 0) {
+        const topTok = tokensHere[tokensHere.length - 1];
+        tokensHtml = `<div onclick="handleTokenClick(${topTok.pIdx}, ${topTok.tIdx})" class="token ${topTok.bg} ${topTok.isPlayable ? 'token-playable' : ''}"></div>`;
+      }
+
+      html += `<div class="cell ${bgClass}">${tokensHtml || star}</div>`;
+    }
+  }
+  board.innerHTML = html;
+}
+
+// Initialize App
+updateWalletUI();
+updatePotentialWin();
+renderBoard();
+</script>
+</body>
+</html>
